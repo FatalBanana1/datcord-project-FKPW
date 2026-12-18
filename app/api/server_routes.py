@@ -1,114 +1,75 @@
-from flask import Flask, Blueprint, request
+from flask import Blueprint, abort, request
 from flask_login import login_required, current_user
+from sqlalchemy.orm import selectinload
+
 from app.models import db, Server, ServerMember, Channel
-from app.forms import ServerForm
+from app.aws_s3_upload import profile_image
+from app.socket import notify, notify_server
+from .access import data, text
 
-
-#  url_prefix="/api/servers
 server_routes = Blueprint("servers", __name__)
 
-# /api/servers/:servers/channel
 
-# GET ALL SERVERS
-@server_routes.route("/")
+def details(server, member):
+    result = {**server.to_dict(), "member_count": len(server.server_members)}
+    if member:
+        result["membership"] = member.to_dict()
+        result["channels"] = [c.to_dict() for c in server.channels
+                              if not c.is_private or member.role != "pending"]
+    return result
+
+
+@server_routes.get("/")
+@server_routes.get("/user")
 @login_required
 def servers():
-    print("CURRENT USER=============>", current_user)
-    servers = Server.query.all()
-    return {"servers": [server.to_dict() for server in servers]}, 200
+    mine = {m.server_id: m for m in current_user.server_memberships}
+    query = Server.query.options(selectinload(Server.server_members), selectinload(Server.channels))
+    if request.path.endswith("/user"):
+        query = query.filter(Server.id.in_(mine))
+    return {"servers": [details(s, mine.get(s.id)) for s in query.order_by(Server.id)]}
 
 
-# GET SERVERS BY USER ID
-@server_routes.route("/user")
-@login_required
-def users_servers():
-    # get list of all the server memberships to the current user
-    user_memberships = current_user.server_memberships
-    if len(user_memberships) > 0:
-        # looping through user_memberships to get that membership.server
-        servers = [membership.server for membership in user_memberships]
-        return {"servers": [server.to_dict() for server in servers]}, 200
-    else:
-        return {"errors": ["User has no servers"]}
+def server_fields(server):
+    body = data()
+    server.name = text(body, "name", 80)
+    server.description = text(body, "description", 300)
+    server.icon_url = profile_image(body, "icon_url", server.icon_url or "")
 
 
-# CREATE SERVER
-@server_routes.route("/", methods=["POST"])
+@server_routes.post("/")
 @login_required
 def create_server():
-    print("CREATE SERVER==============>", current_user.to_dict())
-    print("CREATE SERVER==============>", current_user.is_authenticated)
-    userId = int(current_user.id)
-    form = ServerForm()
-    form["csrf_token"].data = request.cookies["csrf_token"]
-    if form.validate_on_submit():
-        server = Server(
-            name=form.data["name"],
-            owner_id=int(current_user.id),
-            icon_url=form.data["icon_url"],
-            description=form.data["description"],
-        )
-        # print("SERVER", server, server.to_dict())
-        channel = Channel(
-            name="general",
-            # server_id = server.id,
-            category="Main",
-            is_private=False,
-        )
-        member = ServerMember(
-            user_id=userId,
-            # server_id = server.id,
-            nickname=current_user.username,
-            role="owner",
-        )
-        db.session.add(server)
-        db.session.add(channel)
-        db.session.add(member)
-
-        server.channels.append(channel)
-        server.server_members.append(member)
-
-        db.session.commit()
-        return {"server": server.to_dict()}, 201
-    return {"errors": ["Could not complete request"]}
+    server = Server(owner_id=current_user.id)
+    server_fields(server)
+    server.channels.append(Channel(name="general", category="Main", is_private=False))
+    owner = ServerMember(user_id=current_user.id, nickname=current_user.username, role="owner")
+    server.server_members.append(owner)
+    db.session.add(server)
+    db.session.commit()
+    return {"server": details(server, owner)}, 201
 
 
-# UPDATE SERVER
-@server_routes.route("/<int:id>", methods=["PUT"])
+@server_routes.put("/<int:id>")
 @login_required
 def update_server(id):
-    form = ServerForm()
-    form["csrf_token"].data = request.cookies["csrf_token"]
-    server = Server.query.get(id)
-    userId = int(current_user.id)
-    if userId != server.owner_id:
-        return {"errors": ["Unauthorized"]}, 400
-    if server:
-        server.name = form.data["name"]
-        server.icon_url = form.data["icon_url"]
-        server.description = form.data["description"]
-
-        db.session.commit()
-        return {"server": server.to_dict()}
+    server = db.get_or_404(Server, id)
+    if current_user.id != server.owner_id:
+        abort(403)
+    server_fields(server)
+    db.session.commit()
+    notify_server(server)
+    return {"server": server.to_dict()}
 
 
-# DELETE SERVER
-@server_routes.route("/<int:id>", methods=["DELETE"])
+@server_routes.delete("/<int:id>")
 @login_required
 def delete_server(id):
-    server = Server.query.get(id)
-    userId = int(current_user.id)
-    temp = server
-    if userId != server.owner_id:
-        return {"errors": ["Unauthorized"]}, 400
-    if server:
-        db.session.delete(server)
-        db.session.commit()
-    return {"server": temp.to_dict()}
-
-
-# @server_routes.route("/<int:id>")
-# @login_required
-# def server(id):
-#     data = Server.query.get(id)
-#     return data.to_dict()
+    server = db.get_or_404(Server, id)
+    if current_user.id != server.owner_id:
+        abort(403)
+    users = [m.user_id for m in server.server_members]
+    db.session.delete(server)
+    db.session.commit()
+    notify(users, server=id)
+    return {"server": id}

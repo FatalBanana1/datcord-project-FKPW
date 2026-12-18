@@ -1,97 +1,67 @@
-from flask import Blueprint, request
+from flask import Blueprint, abort, request
 from flask_login import login_required, current_user
-from .server_routes import server_routes
+from sqlalchemy.orm import joinedload
+
 from app.models import db, Server, ServerMember
+from app.socket import notify_server
+from .access import membership, data, text
 
 server_member_routes = Blueprint("server_members", __name__)
 
 
-# GET SERVER MEMBERS
-@server_routes.route("/<int:server_id>/members")
+@server_member_routes.get("/<int:server_id>/members")
 @login_required
 def all_server_members(server_id):
-    server = Server.query.get(server_id)
-    if (not server):
-        return {"errors": ["Server does not exist"]}, 404
-
-    members = [member.to_dict() for member in server.server_members]
-    if (len(members) > 0):
-        return {'server_members': members}
-    else:
-        return {"server_members": 'No current members in this server'}
+    membership(server_id)
+    query = ServerMember.query.options(joinedload(ServerMember.user)).filter_by(server_id=server_id)
+    return {"server_members": [m.to_dict() for m in query.order_by(ServerMember.nickname)]}
 
 
-# ADD SERVER MEMBER
-@server_routes.route("/<int:server_id>/members", methods=['POST'])
+@server_member_routes.post("/<int:server_id>/members")
 @login_required
 def add_server_member(server_id):
-    userId = int(current_user.id)
-    server = Server.query.get(server_id)
-    role = request.json['role']
-    if (not server):
-        return {"errors": ["Server does not exist"]}, 404
-
-    memberIds = [member.user_id for member in server.server_members]
-    if userId in memberIds:
-        return {"errors": ["This user is already in the server"]}, 403
-    else:
-        new_user = ServerMember(
-            user_id=userId,
-            server_id=server_id,
-            nickname = current_user.username,
-            role = role
-            )
-        db.session.add(new_user)
-        db.session.commit()
-        return {'server_member': new_user.to_dict()}
+    server = db.get_or_404(Server, server_id)
+    if ServerMember.query.filter_by(server_id=server_id, user_id=current_user.id).first():
+        abort(409, "You've already joined this server.")
+    member = ServerMember(user_id=current_user.id, server_id=server_id,
+                          nickname=current_user.username, role="pending")
+    db.session.add(member)
+    db.session.commit()
+    notify_server(server)
+    return {"server_member": member.to_dict()}, 201
 
 
-# EDIT SERVER MEMBER
-@server_routes.route("/<int:server_id>/membership/<int:member_id>", methods=['PUT'])
+@server_member_routes.route("/<int:server_id>/membership/<int:member_id>", methods=["PUT", "DELETE"])
 @login_required
-def edit_server_member(server_id, member_id):
-    print("PRIIIIIIIINT", request.json)
-    nickname = request.json["serverMember"]['nickname']
-    role = request.json["serverMember"]['role']
-    userId = int(current_user.id)
-    server = Server.query.get(server_id)
-    membership = ServerMember.query.get(member_id)
-    if (membership == None):
-        return {"errors": ["Membership does not exist"]}, 404
-
-    if ( not server):
-        return {"errors": ["Server does not exist"]}, 404
-
-    if membership not in server.server_members:
-        return {"errors": ["This membership doesn't belong to this server"]}, 403
-
-    # if userId != server.owner_id and userId != membership.user_id:
-    #     return {"errors": ["User doesn't have the required permissions"]}, 403
-
+def change_server_member(server_id, member_id):
+    actor = membership(server_id)
+    target = ServerMember.query.filter_by(id=member_id, server_id=server_id).first_or_404()
+    own = actor.id == target.id
+    can_manage = actor.role == "owner" or (
+        actor.role == "admin" and target.role in ("member", "pending")
+    )
+    if not own and not can_manage:
+        abort(403)
+    server = actor.server
+    user_id = target.user_id
+    if request.method == "DELETE":
+        if server.owner_id == user_id:
+            abort(403, "The owner cannot leave their own server.")
+        db.session.delete(target)
+        result = member_id
     else:
-        membership.nickname = nickname
-        membership.role = role
-        db.session.commit()
-        return {"server_member": membership.to_dict()}
-
-
-# DELETE MEMBER
-@server_routes.route("/<int:server_id>/membership/<int:member_id>", methods=['DELETE'])
-@login_required
-def delete_server_member(server_id, member_id):
-    userId = int(current_user.id)
-    server = Server.query.get(server_id)
-    membership = ServerMember.query.get(member_id)
-    permission = request.json['permission']
-    if (membership == None):
-        return {"errors": ["Membership does not exist"]}, 404
-    if (not server):
-        return {"errors": ["Server does not exist"]}, 404
-    if membership not in server.server_members:
-        return {"errors": ["This membership doesn't belong to this server"]}, 403
-    if permission == False:
-        return {"errors": ["User doesn't have the required permissions"]}, 403
-    else:
-        db.session.delete(membership)
-        db.session.commit()
-        return {"server_member": member_id}
+        body = data().get("serverMember")
+        if not isinstance(body, dict):
+            abort(400)
+        role = body.get("role", target.role)
+        if role != target.role:
+            if own or not can_manage or target.role == "owner":
+                abort(403)
+            if role not in ("admin", "member", "pending") or (role == "admin" and actor.role != "owner"):
+                abort(403)
+            target.role = role
+        target.nickname = text(body, "nickname", 64, target.nickname)
+        result = target.to_dict()
+    db.session.commit()
+    notify_server(server, user_id)
+    return {"server_member": result}

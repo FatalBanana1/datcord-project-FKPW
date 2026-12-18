@@ -1,8 +1,5 @@
-from app.models import db, Friendship, environment, SCHEMA
-from faker import Faker
-from random import choice
+from app.models import db, Friendship
 
-faker = Faker()
 
 
 def seed_friendships():
@@ -57,7 +54,7 @@ def seed_friendships():
             f23,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     for us in range(1, 10):
         for fr in range(20, 35):
@@ -68,15 +65,9 @@ def seed_friendships():
                     role="friend",
                 )
                 db.session.add(temp)
-        db.session.commit()
+        db.session.flush()
 
 
 def undo_friendships():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.friendships_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM friendships_table")
-
+    db.session.execute(db.delete(Friendship))
     db.session.commit()

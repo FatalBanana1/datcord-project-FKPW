@@ -7,7 +7,8 @@ from .channel_messages import seed_channel_messages, undo_channel_messages
 from .friendships import seed_friendships, undo_friendships
 from .direct_messages import seed_direct_messages, undo_direct_messages
 
-from app.models.db import db, environment, SCHEMA
+from app.models import db, User, environment
+import click
 
 # Creates a seed group to hold our commands
 # So we can type `flask seed --help`
@@ -18,18 +19,15 @@ seed_commands = AppGroup("seed")
 @seed_commands.command("all")
 def seed():
     if environment == "production":
-        # Before seeding in production, you want to run the seed undo
-        # command, which will  truncate all tables prefixed with
-        # the schema name (see comment in users.py undo_users function).
-        # Make sure to add all your other model's undo functions below
-        undo_direct_messages()
-        undo_channel_messages()
-        undo_server_members()
-        undo_channels()
-        undo_servers()
-        undo_friendships()
-        undo_users()
-    # Add other seed functions here
+        raise click.ClickException("Demo data is for development only.")
+    if db.session.scalar(db.select(User.id).limit(1)):
+        click.echo("Keeping existing Datcord data.")
+        return
+    populate()
+
+
+def populate():
+    """Create the entire demo in a single transaction."""
     seed_users()
     seed_friendships()
     seed_servers()
@@ -37,12 +35,15 @@ def seed():
     seed_server_members()
     seed_channel_messages()
     seed_direct_messages()
+    db.session.commit()
+    click.echo("Datcord demo created.")
 
 
 # Creates the `flask seed undo` command
 @seed_commands.command("undo")
 def undo():
-    # Add other undo functions here
+    if environment == "production":
+        raise click.ClickException("Demo cleanup is disabled in production.")
     undo_direct_messages()
     undo_channel_messages()
     undo_server_members()

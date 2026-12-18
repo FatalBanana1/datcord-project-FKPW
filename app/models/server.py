@@ -1,5 +1,5 @@
 from .db import db, environment, SCHEMA, add_prefix_for_prod
-from datetime import datetime
+from .db import utc_now
 
 
 class Server(db.Model):
@@ -15,13 +15,13 @@ class Server(db.Model):
     )
     icon_url = db.Column(
         db.String,
-        default="https://cdn.discordapp.com/attachments/1030261089168015532/1073712325409902632/datcord_logo_png.png",
+        default="",
         nullable=False,
     )
     description = db.Column(db.String, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
-        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+        db.DateTime, default=utc_now, onupdate=utc_now, nullable=False
     )
 
     owner = db.relationship("User", back_populates="servers")
@@ -33,18 +33,6 @@ class Server(db.Model):
     )
 
     def to_dict(self):
-        return {
-            "id": self.id,
-            "name": self.name,
-            "owner_id": self.owner_id,
-            "icon_url": self.icon_url,
-            "description": self.description,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-            "channels": [channel.to_dict() for channel in self.channels],
-            "server_members": [server_member.to_dict() for server_member in self.server_members]
-        }
-    def to_dict2(self):
         return {
             "id": self.id,
             "name": self.name,

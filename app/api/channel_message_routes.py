@@ -1,75 +1,56 @@
-from flask import Blueprint, request
-from flask_login import current_user, login_required
-from app.models import ChannelMessage, db
+from flask import Blueprint, abort, request
+from flask_login import login_required
+from sqlalchemy.orm import joinedload
+
+from app.models import ChannelMessage, ServerMember, db
+from app.aws_s3_upload import upload
+from app.socket import notify
 from .channel_routes import channel_routes
-from datetime import datetime
-from app.aws_s3_upload import upload_file_to_s3, allowed_file, get_unique_filename
+from .access import data, text, channel_access
 
-
-#  url_prefix="/api/cms
 channel_message_routes = Blueprint("channel_messages", __name__)
 
-# get all messages
-@channel_routes.route("/<int:serverId>/<int:channelId>/cms")
+
+def changed(channel):
+    notify([m.user_id for m in channel.server.server_members
+            if not channel.is_private or m.role != "pending"], channel=channel.id)
+
+
+@channel_routes.get("/<int:server_id>/<int:channel_id>/cms")
 @login_required
-def get_cms(serverId, channelId):
-    # print("DATA messages ======>>>>>>> ", channelId)
-    # msg = ChannelMessage.query.all()
-    messages = ChannelMessage.query.filter(ChannelMessage.channel_id == channelId).all()
-    return {"channel_message": [el.to_dict() for el in messages]}
+def get_cms(server_id, channel_id):
+    channel_access(channel_id, server_id)
+    messages = ChannelMessage.query.options(
+        joinedload(ChannelMessage.sender).joinedload(ServerMember.user)
+    ).filter_by(channel_id=channel_id).order_by(ChannelMessage.id)
+    return {"channel_message": [m.to_dict() for m in messages]}
 
 
-# delete messages by channel id
-@channel_message_routes.route("/<int:id>", methods=["DELETE"])
+@channel_message_routes.post("/<int:channel_id>")
+@channel_message_routes.post("/images/<int:channel_id>")
 @login_required
-def delete_cms(id):
-    data = ChannelMessage.query.get(id)
-    temp = data.to_dict()
-    # print("DATA messages ======>>>>>>> ", data)
-    if data:
-        db.session.delete(data)
-        db.session.commit()
-    return temp
-
-
-# edit channel message
-@channel_message_routes.route("/<int:id>", methods=["PUT"])
-@login_required
-def update_cms(id):
-    res = request.get_json()
-    data = ChannelMessage.query.get(id)
-    if data:
-        data.message = res["message"]
-        db.session.add(data)
-        db.session.commit()
-        return data.to_dict()
-
-
-@channel_message_routes.route("/images/<int:id>", methods=["POST"])
-# @login_required
-def create_message_image(id):
-    res = request.files
-    # images
-    if "image" not in res:
-        return {"errors": "image required"}, 400
-    image = res["image"]
-    print("IMAGE channel_messages", image)
-    if not allowed_file(image.filename):
-        return {"errors": "file type not permitted"}, 400
-    image.filename = get_unique_filename(image.filename)
-    upload = upload_file_to_s3(image)
-    print("UPLOAD", upload)
-
-    if "url" not in upload:
-        # if dict doesn't have url key = err when uploading > send back err msg
-        return upload, 400
-    url = upload["url"]
-    data = ChannelMessage(
-        sender_id=current_user.id,
-        message=url,
-        channel_id=id,
-    )
-    db.session.add(data)
+def create_message(channel_id):
+    channel, member = channel_access(channel_id)
+    content = upload() if request.files else text(data(), "message", 256)
+    message = ChannelMessage(sender_id=member.id, message=content, channel_id=channel_id)
+    db.session.add(message)
     db.session.commit()
-    return data.to_dict()
+    changed(channel)
+    return message.to_dict(), 201
 
+
+@channel_message_routes.route("/<int:id>", methods=["PUT", "DELETE"])
+@login_required
+def change_message(id):
+    message = db.get_or_404(ChannelMessage, id)
+    channel, member = channel_access(message.channel_id)
+    if message.sender_id != member.id:
+        if request.method != "DELETE" or member.role not in ("admin", "owner"):
+            abort(403)
+    if request.method == "PUT":
+        message.message = text(data(), "message", 256)
+    else:
+        db.session.delete(message)
+    db.session.commit()
+    changed(channel)
+    return {"id": id} if request.method == "DELETE" else message.to_dict()

@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from flask_sqlalchemy import SQLAlchemy
 
 import os
@@ -13,3 +14,7 @@ def add_prefix_for_prod(attr):
         return f"{SCHEMA}.{attr}"
     else:
         return attr
+
+def utc_now():
+    """The original tables store UTC without a timezone."""
+    return datetime.now(UTC).replace(tzinfo=None)

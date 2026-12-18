@@ -1,5 +1,5 @@
 from .db import db, environment, SCHEMA, add_prefix_for_prod
-from datetime import datetime
+from .db import utc_now
 
 
 class ChannelMessage(db.Model):
@@ -20,9 +20,9 @@ class ChannelMessage(db.Model):
         nullable=False,
     )
     message = db.Column(db.String(256), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
-        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+        db.DateTime, default=utc_now, onupdate=utc_now, nullable=False
     )
 
     sender = db.relationship("ServerMember", back_populates="channel_messages")
@@ -34,21 +34,9 @@ class ChannelMessage(db.Model):
             "sender_id": self.sender_id,
             "channel_id": self.channel_id,
             "message": self.message,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-            "sender_id": self.sender.id,
-            "sender_nickname": self.sender.nickname,
-            "role": self.sender.role,
-            "display_pic": self.sender.user.display_pic,
-        }
-
-    def to_dict2(self):
-        return {
-            "id": self.id,
-            "sender_id": self.sender_id,
-            "channel_id": self.channel_id,
-            "message": self.message,
-            "sender_id": self.sender.id,
+            "created_at": self.created_at.isoformat() + "Z",
+            "updated_at": self.updated_at.isoformat() + "Z",
+            "user_id": self.sender.user_id,
             "sender_nickname": self.sender.nickname,
             "role": self.sender.role,
             "display_pic": self.sender.user.display_pic,

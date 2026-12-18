@@ -1,38 +1,24 @@
-import { createStore, combineReducers, applyMiddleware, compose } from "redux";
-import thunk from "redux-thunk";
-import session from "./session";
-import serverReducer from "./servers";
-import cmReducer from "./channelMessages";
-import channels from "./channels";
-import serverMembers from "./serverMembers";
-import allServerReducer from "./allServers";
-import friendshipsReducer from "./friendships";
-import dmReducer from "./directMessages";
+import { legacy_createStore as createStore, applyMiddleware } from "redux";
+import { thunk } from "redux-thunk";
+import { api } from "./api";
 
-const rootReducer = combineReducers({
-  session,
-  servers: serverReducer,
-  channels,
-  serverMembers,
-  channelMessages: cmReducer,
-  allServers: allServerReducer,
-  friendships: friendshipsReducer,
-  directMessages: dmReducer,
-});
-
-let enhancer;
-
-if (process.env.NODE_ENV === "production") {
-  enhancer = applyMiddleware(thunk);
-} else {
-  const logger = require("redux-logger").default;
-  const composeEnhancers =
-    window.__REDUX_DEVTOOLS_EXTENSION_COMPOSE__ || compose;
-  enhancer = composeEnhancers(applyMiddleware(thunk, logger));
+function reducer(state = {}, action) {
+  switch (action.type) {
+    case "session":
+      return { user: action.user };
+    case "directory":
+      return state.user?.id === action.id ? { ...state, ...action.payload } : state;
+    case "profile":
+      return { ...state, user: action.user };
+    default:
+      return state;
+  }
 }
 
-const configureStore = (preloadedState) => {
-  return createStore(rootReducer, preloadedState, enhancer);
+export const store = createStore(reducer, applyMiddleware(thunk));
+export const session = user => ({ type: "session", user });
+export const refreshDirectory = () => async (dispatch, getState) => {
+  const id = getState().user?.id;
+  const [{ servers }, { friendships }] = await Promise.all([api("/servers/"), api("/friendships/")]);
+  dispatch({ type: "directory", id, payload: { servers, friends: friendships } });
 };
-
-export default configureStore;

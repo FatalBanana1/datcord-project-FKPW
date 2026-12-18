@@ -1,6 +1,5 @@
-from app.models import db, DirectMessage, environment, SCHEMA
+from app.models import db, DirectMessage
 from faker import Faker
-from random import choice
 
 faker = Faker()
 
@@ -91,7 +90,7 @@ def seed_direct_messages():
             d20,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     for _ in range(3):
         for us in range(1, 5):
@@ -104,15 +103,9 @@ def seed_direct_messages():
                         sender_id=fr, friend_id=us, message=faker.text(max_nb_chars=150)
                     )
                     db.session.add_all([temp1, temp2])
-            db.session.commit()
+            db.session.flush()
 
 
 def undo_direct_messages():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.direct_messages_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM direct_messages_table")
-
+    db.session.execute(db.delete(DirectMessage))
     db.session.commit()

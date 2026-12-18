@@ -1,7 +1,11 @@
 .env
 __pycache__/
 *.py[cod]
-.venv
+.venv/
 .DS_Store
 .vscode/
 *.db
+instance/
+*.sqlite*
+node_modules/
+*.log

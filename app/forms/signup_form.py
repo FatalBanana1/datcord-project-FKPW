@@ -1,28 +1,23 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField
-from wtforms.validators import DataRequired, Email, ValidationError
-from app.models import User
+from wtforms import StringField, PasswordField
+from wtforms.validators import DataRequired, Length, Regexp, ValidationError
 
-
-def user_exists(form, field):
-    # Checking if user exists
-    email = field.data
-    user = User.query.filter(User.email == email).first()
-    if user:
-        raise ValidationError('Email address is already in use.')
-
-
-def username_exists(form, field):
-    # Checking if username is already in use
-    username = field.data
-    user = User.query.filter(User.username == username).first()
-    if user:
-        raise ValidationError('Username is already in use.')
+from app.models import db, User
+from .login_form import normalize_email
 
 
 class SignUpForm(FlaskForm):
-    username = StringField(
-        'username', validators=[DataRequired(), username_exists])
-    email = StringField('email', validators=[DataRequired(), user_exists])
-    password = StringField('password', validators=[DataRequired()])
-    display_pic = StringField("display_pic")
+    username = StringField("Username", filters=[lambda s: s.strip() if isinstance(s, str) else ""],
+                           validators=[DataRequired(), Length(min=2, max=40)])
+    email = StringField("Email", filters=[normalize_email], validators=[
+        DataRequired(), Length(max=255), Regexp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", message="Enter a valid email.")
+    ])
+    password = PasswordField("Password", validators=[DataRequired(), Length(min=8, max=256)])
+
+    def validate_email(self, field):
+        if User.query.filter(db.func.lower(User.email) == field.data).first():
+            raise ValidationError("Email address is already in use.")
+
+    def validate_username(self, field):
+        if User.query.filter(db.func.lower(User.username) == field.data.lower()).first():
+            raise ValidationError("Username is already in use.")

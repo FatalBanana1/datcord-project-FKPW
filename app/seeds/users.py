@@ -1,4 +1,4 @@
-from app.models import db, User, environment, SCHEMA
+from app.models import db, User
 from faker import Faker
 from random import choice
 
@@ -158,7 +158,7 @@ def seed_users():
             Messi,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     pics = [
         "https://wr-test-bucket-1.s3.amazonaws.com/user+seeds/1.png",
@@ -200,44 +200,18 @@ def seed_users():
         "https://wr-test-bucket-1.s3.amazonaws.com/user+seeds/willsmith.png",
         "https://wr-test-bucket-1.s3.amazonaws.com/user+seeds/8.png",
     ]
-    opt = list(range(99))
-    for _ in range(12):
-        temp = User(
-            email=f"{faker.text(max_nb_chars=6)}{choice(opt)}@{faker.text(max_nb_chars=5)}com",
-            username=f"{faker.text(max_nb_chars=10)[:-1]}{choice(opt)}",
+    for i in range(21):
+        db.session.add(User(
+            email=f"member{i + 19}@example.com",
+            username=f"{faker.first_name()}{i + 19}",
             password="password",
             display_pic=choice(pics),
             theme="dark",
-        )
-        db.session.add(temp)
-    db.session.commit
-
-    opt = list(range(99))
-    for _ in range(9):
-        temp = User(
-            email=f"{faker.text(max_nb_chars=6)}{choice(opt)}@{faker.text(max_nb_chars=5)}com",
-            username=f"{faker.text(max_nb_chars=10)[:-1]}{choice(opt)}",
-            password="password",
-            display_pic=choice(pics),
-            theme="dark",
-            mootro="mootro"
-        )
-        db.session.add(temp)
-    db.session.commit
+            mootro="regular" if i < 12 else "mootro",
+        ))
+    db.session.flush()
 
 
-# Uses a raw SQL query to TRUNCATE or DELETE the users table. SQLAlchemy doesn't
-# have a built in function to do this. With postgres in production TRUNCATE
-# removes all the data from the table, and RESET IDENTITY resets the auto
-# incrementing primary key, CASCADE deletes any dependent entities.  With
-# sqlite3 in development you need to instead use DELETE to remove all data and
-# it will reset the primary keys for you as well.
 def undo_users():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.users_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM users_table")
-
+    db.session.execute(db.delete(User))
     db.session.commit()

@@ -1,5 +1,5 @@
 from .db import db, environment, SCHEMA, add_prefix_for_prod
-from datetime import datetime
+from .db import utc_now
 
 
 class Channel(db.Model):
@@ -17,9 +17,9 @@ class Channel(db.Model):
     )
     category = db.Column(db.String, nullable=False)
     is_private = db.Column(db.Boolean, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
-        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+        db.DateTime, default=utc_now, onupdate=utc_now, nullable=False
     )
 
     server = db.relationship("Server", back_populates="channels")
@@ -36,5 +36,4 @@ class Channel(db.Model):
             "is_private": self.is_private,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
-            "server": self.server.to_dict2(),
         }

@@ -1,6 +1,5 @@
-from app.models import db, ServerMember, environment, SCHEMA
+from app.models import db, ServerMember
 from faker import Faker
-from random import choice
 
 faker = Faker()
 
@@ -120,7 +119,7 @@ def seed_server_members():
     m87 = ServerMember(user_id=9, server_id=9, nickname="agentscarn", role="member")
     m88 = ServerMember(user_id=10, server_id=9, nickname="WanAndOnly", role="member")
     m89 = ServerMember(user_id=11, server_id=9, nickname="ChosenOne", role="member")
-    m90 = ServerMember(user_id=17, server_id=10, nickname="johnwick", role="owner")
+    m90 = ServerMember(user_id=5, server_id=10, nickname="Chanyeol", role="owner")
     m91 = ServerMember(user_id=18, server_id=9, nickname="Leo Messi", role="admin")
     m92 = ServerMember(user_id=18, server_id=2, nickname="Leo Messi", role="admin")
 
@@ -221,7 +220,7 @@ def seed_server_members():
             m92,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     servers = list(range(1, 10))
     for server in servers:
@@ -229,19 +228,13 @@ def seed_server_members():
             temp = ServerMember(
                 user_id=i,
                 server_id=server,
-                nickname=faker.sentence(nb_words=2)[:-1],
+                nickname=faker.first_name(),
                 role=faker.word(ext_word_list=["member", "pending"]),
             )
             db.session.add(temp)
-    db.session.commit()
+    db.session.flush()
 
 
 def undo_server_members():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.server_members_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM server_members_table")
-
+    db.session.execute(db.delete(ServerMember))
     db.session.commit()

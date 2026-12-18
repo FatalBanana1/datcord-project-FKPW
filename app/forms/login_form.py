@@ -1,29 +1,19 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField
-from wtforms.validators import DataRequired, Email, ValidationError
-from app.models import User
+from wtforms import StringField, PasswordField
+from wtforms.validators import DataRequired, Length, ValidationError
+
+from app.models import db, User
 
 
-def user_exists(form, field):
-    # Checking if user exists
-    email = field.data
-    user = User.query.filter(User.email == email).first()
-    if not user:
-        raise ValidationError('Email provided not found.')
-
-
-def password_matches(form, field):
-    # Checking if password matches
-    password = field.data
-    email = form.data['email']
-    user = User.query.filter(User.email == email).first()
-    if not user:
-        raise ValidationError('No such user exists.')
-    if not user.check_password(password):
-        print("@@@@___))@@@@@___PASSWORD INCORRECT")
-        raise ValidationError('Password was incorrect.')
+def normalize_email(value):
+    return value.strip().lower() if isinstance(value, str) else ""
 
 
 class LoginForm(FlaskForm):
-    email = StringField('email', validators=[DataRequired(), user_exists])
-    password = StringField('password', validators=[DataRequired(), password_matches])
+    email = StringField("Email", filters=[normalize_email], validators=[DataRequired(), Length(max=255)])
+    password = PasswordField("Password", validators=[DataRequired(), Length(max=256)])
+
+    def validate_password(self, field):
+        self.user = User.query.filter(db.func.lower(User.email) == self.email.data).first()
+        if not self.user or not self.user.check_password(field.data):
+            raise ValidationError("Invalid credentials.")

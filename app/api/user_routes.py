@@ -1,58 +1,49 @@
-from flask import Blueprint, jsonify, request
-from flask_login import login_required
+from flask import Blueprint, abort
+from flask_login import login_required, current_user
+
 from app.models import User, db
-from ..forms.theme_form import ThemeForm
+from .access import data
 
-user_routes = Blueprint('users', __name__)
+user_routes = Blueprint("users", __name__)
 
 
-@user_routes.route('/')
+@user_routes.get("/")
 @login_required
 def users():
-    """
-    Query for all users and returns them in a list of user dictionaries
-    """
-    users = User.query.all()
-    return {'users': [user.to_dict() for user in users]}
+    return {"users": [user.public_profile() for user in User.query.order_by(User.username)]}
 
 
-@user_routes.route('/<int:id>')
+@user_routes.get("/<int:id>")
 @login_required
 def user(id):
-    """
-    Query for a user by id and returns that user in a dictionary
-    """
-    user = User.query.get(id)
-    return user.to_dict()
+    return db.get_or_404(User, id).public_profile()
 
-@user_routes.route('/<int:id>', methods=["PUT"])
+
+@user_routes.put("/<int:id>")
 @login_required
 def user_theme(id):
-    res = request.get_json()
-    user = User.query.get(id)
-    form = ThemeForm()
-    form["csrf_token"].data = request.cookies["csrf_token"]
-    if (user == None):
-        return {"error": ["User does not exist"]}, 404
-    if form.validate_on_submit():
-        user.theme = res["theme"]
-        db.session.commit()
-        return user.to_dict()
-    return {"error": "Could not find user..."}
+    if id != current_user.id:
+        abort(403)
+    theme = data().get("theme")
+    if theme not in ("dark", "light", "purple"):
+        abort(400, "Unknown theme.")
+    if theme != "dark" and current_user.mootro != "mootro":
+        abort(403, "Join Mootro to unlock extra themes.")
+    current_user.theme = theme
+    db.session.commit()
+    return current_user.to_dict()
 
 
-@user_routes.route('/<int:id>/mootro', methods=["PUT"])
+@user_routes.put("/<int:id>/mootro")
 @login_required
 def user_mootro(id):
-    res = request.get_json()
-    user = User.query.get(id)
-    # form = ThemeForm()
-    # form["csrf_token"].data = request.cookies["csrf_token"]
-    if (user == None):
-        return {"error": ["User does not exist"]}, 404
-    # if form.validate_on_submit():
-    user.mootro = res["mootro"]
-    if user.mootro == "regular":
-        user.theme = "dark"
+    if id != current_user.id:
+        abort(403)
+    value = data().get("mootro")
+    if value not in ("regular", "mootro"):
+        abort(400)
+    current_user.mootro = value
+    if value == "regular":
+        current_user.theme = "dark"
     db.session.commit()
-    return user.to_dict()
+    return current_user.to_dict()

@@ -1,4 +1,4 @@
-from app.models import db, Server, environment, SCHEMA
+from app.models import db, Server
 
 
 def seed_servers():
@@ -88,15 +88,9 @@ def seed_servers():
         ]
     )
 
-    db.session.commit()
+    db.session.flush()
 
 
 def undo_servers():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.servers_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM servers_table")
-
+    db.session.execute(db.delete(Server))
     db.session.commit()

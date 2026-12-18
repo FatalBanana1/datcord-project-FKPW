@@ -1,8 +1,5 @@
-from app.models import db, Channel, environment, SCHEMA
-from faker import Faker
-from random import choice
+from app.models import db, Channel
 
-faker = Faker()
 
 
 def seed_channels():
@@ -127,30 +124,14 @@ def seed_channels():
             c23,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
-    # faker - public channels
-    # faker.sentence(nb_words=3)
-    # name=faker.text(max_nb_chars=15)
-    # name=f"{faker.word()}-{faker.word()}-{faker.word()}",
-    opt = list(range(1, 9))
-    for _ in range(20):
-        temp = Channel(
-            name=faker.sentence(nb_words=3)[:-1],
-            server_id=choice(opt),
-            category=faker.word(),
-            is_private=False,
-        )
-        db.session.add(temp)
-    db.session.commit()
+    for server_id in range(1, 9):
+        for name in ("introductions", "off-topic"):
+            db.session.add(Channel(name=name, server_id=server_id, category="Lounge", is_private=False))
+    db.session.flush()
 
 
 def undo_channels():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.channels_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM channels_table")
-
+    db.session.execute(db.delete(Channel))
     db.session.commit()

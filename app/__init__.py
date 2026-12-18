@@ -1,119 +1,92 @@
-import os
-from flask import Flask, render_template, request, session, redirect
-from flask_cors import CORS
+from pathlib import Path
+
+from flask import Flask, request, redirect, send_from_directory
+from flask_login import LoginManager, login_required
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect, generate_csrf
-from flask_login import LoginManager
+from werkzeug.exceptions import HTTPException
+
+from .config import Config, production
 from .models import db, User
+from .aws_s3_upload import serve_image
 from .api import (
-    user_routes,
-    auth_routes,
-    server_routes,
-    channel_routes,
-    channel_message_routes,
+    user_routes, auth_routes, server_routes, channel_routes,
+    channel_message_routes, friendship_routes, direct_message_routes,
     server_member_routes,
-    friendship_routes,
-    direct_message_routes,
 )
 from .seeds import seed_commands
-from .config import Config
 from .socket import socketio
 
-app = Flask(__name__, static_folder="../react-app/build", static_url_path="/")
-
-# Setup login manager
+app = Flask(__name__, static_folder=None)
+app.config.from_object(Config)
+web = Path(app.root_path).parent / "react-app" / "build"
 login = LoginManager(app)
-login.login_view = "auth.unauthorized"
+db.init_app(app)
+Migrate(app, db)
+socketio.init_app(app)
+app.cli.add_command(seed_commands)
 
 
 @login.user_loader
-def load_user(id):
-    return User.query.get(int(id))
+def load_user(user_id):
+    return db.session.get(User, int(user_id))
 
 
-# Tell flask about our seed commands
-app.cli.add_command(seed_commands)
+@login.unauthorized_handler
+def unauthorized():
+    return {"errors": ["Please log in again."]}, 401
 
-app.config.from_object(Config)
 
+@app.before_request
+def https_redirect():
+    if production and request.headers.get("X-Forwarded-Proto") == "http":
+        return redirect(request.url.replace("http://", "https://", 1), code=308)
+
+
+CSRFProtect(app)
+
+
+@app.after_request
+def api_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie("datcord_csrf", generate_csrf(), secure=production, samesite="Lax")
+    return response
+
+
+@app.errorhandler(HTTPException)
+def api_error(exc):
+    if request.path.startswith("/api/"):
+        return {"errors": [exc.description]}, exc.code
+    return exc
+
+
+app.add_url_rule("/api/images/<name>", view_func=login_required(serve_image))
 app.register_blueprint(user_routes, url_prefix="/api/users")
 app.register_blueprint(auth_routes, url_prefix="/api/auth")
 app.register_blueprint(server_routes, url_prefix="/api/servers")
-app.register_blueprint(server_member_routes, url_prefix="/api/sms")
+app.register_blueprint(server_member_routes, url_prefix="/api/servers")
 app.register_blueprint(channel_routes, url_prefix="/api/channels")
 app.register_blueprint(channel_message_routes, url_prefix="/api/cms")
 app.register_blueprint(friendship_routes, url_prefix="/api/friendships")
 app.register_blueprint(direct_message_routes, url_prefix="/api/dms")
-db.init_app(app)
-Migrate(app, db)
-
-# initialize the app with the socket instance
-socketio.init_app(app)
-
-# Application Security
-CORS(app)
 
 
-# Since we are deploying with Docker and Flask,
-# we won't be using a buildpack when we deploy to Heroku.
-# Therefore, we need to make sure that in production any
-# request made over http is redirected to https.
-# Well.........
-@app.before_request
-def https_redirect():
-    if os.environ.get("FLASK_ENV") == "production":
-        if request.headers.get("X-Forwarded-Proto") == "http":
-            url = request.url.replace("http://", "https://", 1)
-            code = 301
-            return redirect(url, code=code)
-
-
-@app.after_request
-def inject_csrf_token(response):
-    response.set_cookie(
-        "csrf_token",
-        generate_csrf(),
-        secure=True if os.environ.get("FLASK_ENV") == "production" else False,
-        samesite="Strict" if os.environ.get("FLASK_ENV") == "production" else None,
-        httponly=True,
-    )
-    return response
-
-
-@app.route("/api/docs")
+@app.get("/api/docs")
 def api_help():
-    """
-    Returns all API routes and their doc strings
-    """
-    acceptable_methods = ["GET", "POST", "PUT", "PATCH", "DELETE"]
-    route_list = {
-        rule.rule: [
-            [method for method in rule.methods if method in acceptable_methods],
-            app.view_functions[rule.endpoint].__doc__,
-        ]
-        for rule in app.url_map.iter_rules()
-        if rule.endpoint != "static"
-    }
-    return route_list
+    routes = {}
+    for rule in app.url_map.iter_rules():
+        if rule.rule.startswith("/api/"):
+            routes.setdefault(rule.rule, []).extend(sorted(rule.methods - {"OPTIONS", "HEAD"}))
+    return routes
 
 
-@app.route("/", defaults={"path": ""})
-@app.route("/<path:path>")
-def react_root(path):
-    """
-    This route will direct to the public directory in our
-    react builds in the production environment for favicon
-    or index.html requests
-    """
-    if path == "favicon.ico":
-        return app.send_from_directory("public", "favicon.ico")
-    return app.send_static_file("index.html")
-
-
-@app.errorhandler(404)
-def not_found(e):
-    return app.send_static_file("index.html")
-
-
-if __name__ == "__main__":
-    socketio.run(app, host="localhost")
+@app.get("/")
+@app.get("/<path:path>")
+def react_root(path=""):
+    if path == "api" or path.startswith("api/"):
+        return {"errors": ["Unknown API route."]}, 404
+    if path.startswith("assets/") or "." in path.rsplit("/", 1)[-1]:
+        return send_from_directory(web, path)
+    return send_from_directory(web, "index.html")

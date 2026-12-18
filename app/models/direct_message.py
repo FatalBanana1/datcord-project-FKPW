@@ -1,5 +1,5 @@
 from .db import db, environment, SCHEMA, add_prefix_for_prod
-from datetime import datetime
+from .db import utc_now
 
 
 class DirectMessage(db.Model):
@@ -20,9 +20,9 @@ class DirectMessage(db.Model):
     #     nullable=False,
     # )
     message = db.Column(db.String(256), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
-        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+        db.DateTime, default=utc_now, onupdate=utc_now, nullable=False
     )
     friend_id = db.Column(
         db.Integer,
@@ -40,14 +40,6 @@ class DirectMessage(db.Model):
             "sender_id": self.sender_id,
             "friend_id": self.friend_id,
             "message": self.message,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-        }
-
-    def to_dict2(self):
-        return {
-            "id": self.id,
-            "sender_id": self.sender_id,
-            "friend_id": self.friend_id,
-            "message": self.message,
+            "created_at": self.created_at.isoformat() + "Z",
+            "updated_at": self.updated_at.isoformat() + "Z",
         }

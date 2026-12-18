@@ -2,92 +2,99 @@
 
 ## 🐄 **About**
 
-Datcord is a full-stack web application cloned and inspired by Discord. The build currently supports six features for user interactivity: (1) Servers: Full CRUD, (2) Channels: Full CRUD, (3) Channel Messages: Full CRUD, (4) Memberships: Full CRUD, (5) Theme: Switch between light and dark mode, (6) Friendship: Full CRUD
+Datcord is a group chat app inspired by Discord. Create a server, organize conversations by channel, and send direct messages to friends. Chat updates arrive through Socket.IO. The interface includes member roles, image sharing, and three themes.
 
-[Click to view DatCord Live](linkhere)
+[Run Datcord locally](#run-datcord-locally) | [API guide](./ApiDocs.md)
 
 ## 💻 **Tech Stack**
 
-### Languages:
+### Languages
 
 [![JavaScript][javascript-shield]][javascript-url]
 [![Python][python-shield]][python-url]
 [![HTML][html-shield]][html-url]
 [![CSS][css-shield]][css-url]
 
-### Backend Development:
+### Backend Development
 
 [![Flask][flask-shield]][flask-url]
 
-### Frontend Development:
+### Frontend Development
 
 [![react][react-shield]][react-url]
 [![react-router][react-router-shield]][react-router-url]
 [![redux][redux-shield]][redux-url]
 
-## ✨ **Features**:
+## ✨ **Features**
+
+The original project demos below show the earlier design.
 
 ### Splash Page
 
-![img](https://i.imgur.com/BtrFnzG.gif)
+![Datcord splash page](https://i.imgur.com/BtrFnzG.gif)
 
 ### Servers
 
-![img](https://i.imgur.com/nf1bRTx.gif)
+![Creating and managing servers](https://i.imgur.com/nf1bRTx.gif)
 
 ### Channels
 
-![img](https://i.imgur.com/hCViw3z.gif)
+![Channel settings](https://i.imgur.com/hCViw3z.gif)
 
 ### Channel Messages
 
-![img](https://i.imgur.com/b4omBbw.gif)
+![Chatting in a channel](https://i.imgur.com/b4omBbw.gif)
 
 ### Memberships
 
-### Theme
+Join a server from Explore. Pending members can participate in public channels. Owners and admins can approve members, edit channels, and moderate chat. Select a member to manage their role or change your own nickname.
 
-### Friendship
+### Themes
 
-## 📁 Installation
+Open user settings to try the free Mootro demo and switch between Dark, Light, and Purplicious.
 
-1. Clone this repository (only this branch)
+### Friends and direct messages
 
-2. Install dependencies
+Search for users from Friends or open a member profile. Adding a friend starts a direct conversation. Removing a friend deletes the conversation for both people.
 
-   ```bash
-   pipenv install -r requirements.txt
-   ```
+## Run Datcord locally
 
-3. Create a **.env** file based on the example with proper settings for your
-   development environment
+Use Python 3.11 or newer and Node.js 22.12 or newer with npm. The local defaults use SQLite and store uploads in the ignored `instance/` folder. No cloud account or environment file is required.
 
-4. Make sure the SQLite3 database connection URL is in the **.env** file
+### Windows PowerShell
 
-5. This starter organizes all tables inside the `flask_schema` schema, defined
-   by the `SCHEMA` environment variable. Replace the value for
-   `SCHEMA` with a unique name, **making sure you use the snake_case
-   convention**.
+From the repository root, run the following commands.
 
-6. Get into your pipenv, migrate your database, seed your database, and run your Flask app
+```powershell
+.\install.cmd
+.\start.cmd
+```
 
-   ```bash
-   pipenv shell
-   ```
+Open [Datcord on port 5027](http://127.0.0.1:5027/). Choose **Try the demo** and select **Dhaf** for the admin view, **supadupa** for a Mootro member, or **choco** for a pending member. To try real-time messaging, open a private window and select a second account.
 
-   ```bash
-   flask db upgrade
-   ```
+Use **Ctrl+C** to stop the server. Run the start command again to rebuild the frontend, apply migrations, and reopen the same database. The launcher only seeds an empty local installation. Use the install command again when dependencies change.
 
-   ```bash
-   flask seed all
-   ```
+### macOS and Linux
 
-   ```bash
-   flask run
-   ```
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+npm --prefix react-app ci --include=dev
+npm --prefix react-app run build
+python -m app.local
+python -m app
+```
 
-7. To run the React App in development, checkout the [README](./react-app/README.md) inside the `react-app` directory.
+### Development and verification
+
+See the [frontend guide](./react-app/README.md) for live reloading. To run the backend tests, activate the virtual environment and use the following command. The suite uses a separate in-memory database.
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The launcher binds to the local machine. Keep the shared demo accounts and development server off public networks. Production requires a separate secret key, PostgreSQL database and schema, and persistent image storage. See [.env.example](./.env.example).
 
 <!-- MARKDOWN LINKS & IMAGES -->
 
@@ -106,11 +113,11 @@ Datcord is a full-stack web application cloned and inspired by Discord. The buil
 [python-url]: https://www.python.org/
 [html-url]: https://www.w3.org/html/
 [css-url]: https://www.w3.org/Style/CSS/Overview.en.html
-[flask-url]: https://flask.palletsprojects.com/en/2.2.x/
+[flask-url]: https://flask.palletsprojects.com/
 [sqlite-url]: https://www.sqlite.org/index.html
 [postgresql-url]: https://www.postgresql.org/
-[react-url]: https://reactjs.org/
-[react-router-url]: https://reactrouter.com/en/main
+[react-url]: https://react.dev/
+[react-router-url]: https://reactrouter.com/
 [redux-url]: https://redux.js.org/
 [linkedin-url]: https://www.linkedin.com/in/nguyenpeterviet/
 

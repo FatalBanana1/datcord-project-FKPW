@@ -1,85 +1,54 @@
-from flask import Blueprint, request
-from sqlalchemy import or_, and_
+from flask import Blueprint, request, abort
 from flask_login import current_user, login_required
-from app.models import DirectMessage, db, User
-from .channel_routes import channel_routes
-from datetime import datetime
-from app.aws_s3_upload import upload_file_to_s3, allowed_file, get_unique_filename
 
+from app.models import DirectMessage, db
+from app.aws_s3_upload import upload
+from app.socket import notify
+from .access import between, data, require_friend, text
 
-#  url_prefix="/api/dms
 direct_message_routes = Blueprint("direct_messages", __name__)
 
-# get all messages
-@direct_message_routes.route("/<int:id>")
+
+def changed(other):
+    notify([current_user.id], direct=other)
+    notify([other], direct=current_user.id)
+
+
+@direct_message_routes.get("/<int:id>")
 @login_required
 def get_dms(id):
-    messages = (
-        DirectMessage.query.filter(
-            or_(
-                and_(
-                    DirectMessage.sender_id == current_user.id,
-                    DirectMessage.friend_id == id,
-                ),
-                and_(
-                    DirectMessage.sender_id == id,
-                    DirectMessage.friend_id == current_user.id,
-                ),
-            )
-        )
-        .order_by(DirectMessage.created_at.asc())
-        .all()
-    )
-    return {"direct_message": [el.to_dict() for el in messages]}
+    require_friend(id)
+    messages = DirectMessage.query.filter(
+        between(DirectMessage, id, DirectMessage.sender_id)
+    ).order_by(DirectMessage.id)
+    return {"direct_message": [m.to_dict() for m in messages]}
 
 
-@direct_message_routes.route("/images/<int:id>", methods=["POST"])
-# @login_required
-def create_message_image(id):
-    res = request.files
-    # images
-    if "image" not in res:
-        return {"errors": "image required"}, 400
-    image = res["image"]
-    if not allowed_file(image.filename):
-        return {"errors": "file type not permitted"}, 400
-    image.filename = get_unique_filename(image.filename)
-    upload = upload_file_to_s3(image)
-
-    if "url" not in upload:
-        # if dict doesn't have url key = err when uploading > send back err msg
-        return upload, 400
-    url = upload["url"]
-    data = DirectMessage(
-        sender_id=current_user.id,
-        message=url,
-        friend_id=id,
-    )
-    db.session.add(data)
+@direct_message_routes.post("/<int:id>")
+@direct_message_routes.post("/images/<int:id>")
+@login_required
+def create_message(id):
+    require_friend(id)
+    content = upload() if request.files else text(data(), "message", 256)
+    message = DirectMessage(sender_id=current_user.id, friend_id=id, message=content)
+    db.session.add(message)
     db.session.commit()
-    return data.to_dict()
+    changed(id)
+    return message.to_dict(), 201
 
 
-# delete messages by channel id
-@direct_message_routes.route("/<int:id>", methods=["DELETE"])
+@direct_message_routes.route("/<int:id>", methods=["PUT", "DELETE"])
 @login_required
-def delete_dms(id):
-    data = DirectMessage.query.get(id)
-    temp = data.to_dict()
-    if data:
-        db.session.delete(data)
-        db.session.commit()
-    return temp
-
-
-# edit channel message
-@direct_message_routes.route("/<int:id>", methods=["PUT"])
-@login_required
-def update_dms(id):
-    res = request.get_json()
-    data = DirectMessage.query.get(id)
-    if data:
-        data.message = res["message"]
-        db.session.add(data)
-        db.session.commit()
-        return data.to_dict()
+def change_message(id):
+    message = db.get_or_404(DirectMessage, id)
+    if message.sender_id != current_user.id:
+        abort(403)
+    other = message.friend_id
+    require_friend(other)
+    if request.method == "PUT":
+        message.message = text(data(), "message", 256)
+    else:
+        db.session.delete(message)
+    db.session.commit()
+    changed(other)
+    return {"id": id} if request.method == "DELETE" else message.to_dict()

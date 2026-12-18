@@ -1,4 +1,4 @@
-from app.models import db, ChannelMessage, environment, SCHEMA
+from app.models import db, ChannelMessage, Channel, ServerMember
 from faker import Faker
 from random import choice
 
@@ -404,7 +404,7 @@ def seed_channel_messages():
         message="Didn't find your dog in Qatar, but I found something else.",
     )
     cm90 = ChannelMessage(
-        sender_id=91,
+        sender_id=92,
         channel_id=2,
         message="I wish I was back in Barcelona.",
     )
@@ -458,7 +458,7 @@ def seed_channel_messages():
             cm40,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     db.session.add_all(
         [
@@ -499,29 +499,24 @@ def seed_channel_messages():
             cm85,
         ]
     )
-    db.session.commit()
+    db.session.flush()
 
     db.session.add_all([cm86, cm87, cm88, cm89, cm90, cm91])
-    db.session.commit()
+    db.session.flush()
 
-    users = list(range(1,120))
-    chans = list(range(24,44))
-    for _ in range(300):
-        temp = ChannelMessage(
-            sender_id=choice(users),
-            channel_id=choice(chans),
-            message=faker.text(max_nb_chars=160),
-        )
-        db.session.add(temp)
-    db.session.commit()
+    for channel in Channel.query.filter(Channel.id >= 24):
+        members = ServerMember.query.filter(
+            ServerMember.server_id == channel.server_id,
+            ServerMember.role != "pending",
+        ).all()
+        for _ in range(8):
+            db.session.add(ChannelMessage(
+                sender_id=choice(members).id, channel_id=channel.id,
+                message=faker.text(max_nb_chars=160),
+            ))
+    db.session.flush()
 
 
 def undo_channel_messages():
-    if environment == "production":
-        db.session.execute(
-            f"TRUNCATE table {SCHEMA}.channel_messages_table RESTART IDENTITY CASCADE;"
-        )
-    else:
-        db.session.execute("DELETE FROM channel_messages_table")
-
+    db.session.execute(db.delete(ChannelMessage))
     db.session.commit()
